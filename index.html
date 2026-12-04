@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tape — Flota y rutas</title>
+<meta name="description" content="Control de flota y rutas de recolección optimizadas para empresas de logística de Paraguay. Código abierto.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: herramienta de despacho, directa.  IDEA: la hoja de ruta del despachante.
+   PICTURE: el mapa con las vueltas de cada recolector.  COLOUR/TYPE: piedra, tinta, ladrillo; Schibsted Grotesk.
+   LAYOUT: barra de secciones arriba; cada sección es tabla + formulario, rutas es mapa + panel. */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--paper:light-dark(#fff,#221f1c);--ink:light-dark(#141210,#eeeae4);--mute:light-dark(#6b655d,#a49d93);--line:light-dark(#d6d1c9,#3a3530);--red:#c8371e;--ok:light-dark(#1d6b3a,#5fd08a);--warn:light-dark(#9a6200,#f0b44c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--red)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px max(3vw,14px);background:var(--ink);color:var(--bg)}
+header.top h1{font-size:22px;font-weight:700}
+header.top h1 span{color:var(--red)}
+nav.secs{display:flex;gap:4px;overflow-x:auto;flex:1}
+nav.secs a{flex:none;color:inherit;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:500;opacity:.75;min-height:40px;display:flex;align-items:center}
+nav.secs a[aria-current=page]{background:var(--red);opacity:1;color:#fff}
+.banner{background:var(--warn);color:#111;padding:8px max(3vw,14px);font-size:14px}
+.banner button{margin-left:8px;border:0;background:#111;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer}
+main{padding:20px max(3vw,14px) 48px;max-width:1400px;margin:auto}
+.sec{display:none}.sec.on{display:block}
+.sec>h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:6px}
+.sec>p.sub{color:var(--mute);margin:0 0 18px}
+.card{background:var(--paper);border-radius:10px;padding:16px;box-shadow:0 1px 0 var(--line)}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.kpi .l{color:var(--mute);font-size:14px}.kpi .v{font-size:clamp(22px,2.6vw,30px);font-weight:700}
+.btn{border:0;border-radius:8px;padding:10px 16px;min-height:44px;background:var(--red);color:#fff;font-weight:700;cursor:pointer}
+.btn.sec2{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+.btn.small{min-height:34px;padding:6px 10px;font-size:14px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,nav.secs a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+label{display:block;font-size:14px;font-weight:500;margin:0 0 4px}
+input,select,textarea{width:100%;font-size:16px;padding:9px 11px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+form.f .acc{display:flex;gap:8px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.acc{white-space:nowrap;text-align:right}
+td.acc button{border:0;background:none;color:var(--mute);cursor:pointer;padding:4px 6px;font-size:14px}
+td.acc button:hover{color:var(--red)}
+.scroll{overflow-x:auto}
+.empty{color:var(--mute);padding:18px 0;text-align:center}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:500}
+.tag.vencido{background:var(--red);color:#fff}.tag.pronto{background:var(--warn);color:#111}
+.bars .row{display:grid;grid-template-columns:8em minmax(0,1fr) 9em;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+.bars .bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.bars .bar i{display:block;height:100%;background:var(--ink)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}
+.toolbar>div{min-width:150px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}.stack td.acc{padding-inline-start:0}.bars .row{grid-template-columns:6em minmax(0,1fr) 7em}}
+</style>
+<header class="top">
+  <h1>Tape<span>.</span></h1>
+  <nav class="secs" aria-label="Secciones">
+    <a href="#resumen">Resumen</a><a href="#rutas">Rutas</a><a href="#viajes">Viajes</a><a href="#gastos">Gastos</a><a href="#vehiculos">Vehículos</a><a href="#choferes">Choferes</a><a href="#datos">Datos</a>
+  </nav>
+</header>
+<div class="banner" id="banner" hidden>Estás viendo <b>datos de ejemplo</b> (inventados). <button type="button" id="limpiarEjemplo">Empezar con mis datos</button></div>
+
+<main>
+  <section class="sec" id="s-resumen">
+    <h2>Resumen de la flota</h2>
+    <p class="sub">Ingresos, gastos y alertas del período. Los datos se guardan solo en este navegador.</p>
+    <div class="toolbar">
+      <div><label for="rDesde">Desde</label><input type="date" id="rDesde"></div>
+      <div><label for="rHasta">Hasta</label><input type="date" id="rHasta"></div>
+    </div>
+    <div class="grid kpis" id="kpis"></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-top:14px">
+      <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Alertas</h3><div id="alertas"></div></div>
+      <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Gastos por categoría</h3><div class="bars" id="barras"></div></div>
+    </div>
+    <div class="card scroll" style="margin-top:14px"><h3 style="font-size:18px;margin-bottom:8px">Por vehículo</h3><div id="porVehiculo"></div></div>
+  </section>
+
+  <style>
+  .rutas{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:14px}
+  #mapa{height:min(72vh,680px);min-height:380px;border-radius:10px;z-index:0}
+  .panel{display:flex;flex-direction:column;gap:12px;max-height:min(72vh,680px);overflow:auto}
+  .pt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .pt b{font-weight:500}.pt small{color:var(--mute)}
+  .dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;background:var(--ink)}
+  .ruta{border-left:6px solid;padding:8px 12px;border-radius:6px;background:var(--bg)}
+  .ruta h4{margin:0 0 4px;font-size:16px}.ruta ol{margin:6px 0;padding-left:20px;font-size:14px}
+  .ruta .lnk{display:flex;gap:8px;flex-wrap:wrap}
+  .hint{color:var(--mute);font-size:13px;margin:0}
+  .fila2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  @media(max-width:900px){.rutas{grid-template-columns:1fr}.panel{max-height:none}#mapa{height:55vh}}
+  </style>
+  <section class="sec" id="s-rutas">
+    <h2>Rutas de recolección</h2>
+    <p class="sub">Cargá los puntos del día y Tape arma la mejor vuelta para cada recolector.</p>
+    <div class="rutas">
+      <div id="mapa" role="application" aria-label="Mapa de puntos de recolección"></div>
+      <div class="panel">
+        <div class="card">
+          <label for="buscar">Agregar punto</label>
+          <div style="display:flex;gap:8px"><input id="buscar" placeholder="Dirección, coordenadas o link de Google Maps"><button class="btn small" id="btnBuscar" type="button">Buscar</button></div>
+          <p class="hint" id="buscarMsg">También podés tocar el mapa. Primero fijá el depósito.</p>
+          <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+            <button class="btn sec2 small" id="modoDeposito" type="button">Fijar depósito en el mapa</button>
+            <button class="btn sec2 small" id="borrarPuntos" type="button">Borrar puntos</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="fila2">
+            <div><label for="nRec">Recolectores</label><input id="nRec" type="number" min="1" value="3"></div>
+            <div><label for="capKg">Capacidad kg</label><input id="capKg" type="number" min="0" placeholder="Sin límite"></div>
+            <div><label for="maxPar">Máx. paradas</label><input id="maxPar" type="number" min="1" placeholder="Sin límite"></div>
+          </div>
+          <button class="btn" id="calcular" type="button" style="margin-top:10px;width:100%">Calcular rutas</button>
+          <p class="hint" style="margin-top:6px">Distancias estimadas: línea recta × 1,3 por calles.</p>
+        </div>
+        <div id="resultado"></div>
+        <div class="card"><h3 style="font-size:16px;margin-bottom:6px">Puntos del día <span id="cantPuntos" class="hint"></span></h3><div id="listaPuntos"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="s-viajes"><h2>Viajes</h2><p class="sub">Cada flete o viaje con su ingreso. Los créditos sin cobrar suman a "Por cobrar".</p><div id="crud-viajes"></div></section>
+  <section class="sec" id="s-gastos"><h2>Gastos</h2><p class="sub">Para calcular el rendimiento, cargá el combustible con litros y kilometraje (tanque lleno).</p><div id="crud-gastos"></div></section>
+  <section class="sec" id="s-vehiculos"><h2>Vehículos</h2><p class="sub">Vencimientos y service generan alertas en el resumen.</p><div id="crud-vehiculos"></div></section>
+  <section class="sec" id="s-choferes"><h2>Choferes</h2><p class="sub">Registro de choferes y vencimiento del registro de conducir.</p><div id="crud-choferes"></div></section>
+
+  <section class="sec" id="s-datos">
+    <h2>Datos</h2>
+    <p class="sub">Todo queda en este navegador. Exportá un respaldo seguido, o para pasarlo a otra computadora.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
+      <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Respaldo</h3>
+        <p class="hint" style="margin-bottom:10px">Copiá el respaldo y guardalo en un archivo o en tu correo. Para restaurar, pegalo abajo.</p>
+        <button class="btn" id="copiarRespaldo" type="button">Copiar respaldo</button>
+        <textarea id="pegarRespaldo" rows="4" placeholder="Pegá acá un respaldo para restaurarlo" style="margin-top:10px"></textarea>
+        <button class="btn sec2" id="restaurar" type="button" style="margin-top:8px">Restaurar</button>
+        <p class="hint" id="datosMsg" style="margin-top:8px"></p>
+      </div>
+      <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Para Excel</h3>
+        <p class="hint" style="margin-bottom:10px">Copiá una tabla y pegala en Excel o Google Sheets.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec2 small" data-csv="viajes" type="button">Viajes</button><button class="btn sec2 small" data-csv="gastos" type="button">Gastos</button><button class="btn sec2 small" data-csv="vehiculos" type="button">Vehículos</button></div>
+      </div>
+      <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Empezar de cero</h3>
+        <p class="hint" style="margin-bottom:10px">Borra todos los datos de este navegador.</p>
+        <button class="btn sec2" id="borrarTodo" type="button">Borrar todo</button>
+        <button class="btn sec2" id="cargarEjemplo" type="button" style="margin-left:6px">Cargar ejemplo</button>
+      </div>
+    </div>
+    <p class="hint" style="margin-top:18px">Tape es código abierto (MIT): <a href="https://github.com/ferchuve/tape">github.com/ferchuve/tape</a>. Mapas © colaboradores de OpenStreetMap.</p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "tape-flota",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Control de flota y rutas de recolección optimizadas para empresas de logística y courier de Paraguay.",
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "engines": { "node": ">=20" },
+  "author": "Fernando Verón",
+  "license": "MIT"
+}
