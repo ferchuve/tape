@@ -47,19 +47,32 @@ export function largoRuta(ruta, m) {
   return total;
 }
 
-/** Mejora una ruta cerrada (empieza y termina en 0) con 2-opt. */
+/** ¿La matriz es simétrica (ida = vuelta)? Las matrices por calle no lo son. */
+function esSimetrica(m) {
+  for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) if (Math.abs(m[i][j] - m[j][i]) > 1e-9) return false;
+  return true;
+}
+
+/**
+ * Mejora una ruta cerrada (empieza y termina en 0) con 2-opt.
+ * Con matrices asimétricas (calles de una mano) recalcula el tramo invertido completo.
+ */
 export function dosOpt(ruta, m) {
   const r = ruta.slice();
+  const simetrica = esSimetrica(m);
+  const tramo = (a, b) => { let t = 0; for (let x = a; x < b; x++) t += m[r[x]][r[x + 1]]; return t; };
+  const tramoInvertido = (a, b) => { let t = 0; for (let x = b; x > a; x--) t += m[r[x]][r[x - 1]]; return t; };
   let mejoro = true;
   while (mejoro) {
     mejoro = false;
     for (let i = 1; i < r.length - 2; i++) {
       for (let k = i + 1; k < r.length - 1; k++) {
-        const antes = m[r[i - 1]][r[i]] + m[r[k]][r[k + 1]];
-        const despues = m[r[i - 1]][r[k]] + m[r[i]][r[k + 1]];
+        let antes = m[r[i - 1]][r[i]] + m[r[k]][r[k + 1]];
+        let despues = m[r[i - 1]][r[k]] + m[r[i]][r[k + 1]];
+        if (!simetrica) { antes += tramo(i, k); despues += tramoInvertido(i, k); }
         if (despues + 1e-9 < antes) {
-          const tramo = r.slice(i, k + 1).reverse();
-          r.splice(i, tramo.length, ...tramo);
+          const inv = r.slice(i, k + 1).reverse();
+          r.splice(i, inv.length, ...inv);
           mejoro = true;
         }
       }
@@ -119,13 +132,15 @@ function ahorrosClarkeWright(n, m, demanda, capacidad, maxParadas) {
  * @param {number} [opciones.maxParadas=Infinity]  paradas máximas por ruta
  * @param {number} [opciones.factorCalle=1.3]
  * @param {number[][]} [opciones.matriz]  matriz propia (incluye el depósito en 0)
+ * @param {number[][]} [opciones.matrizKm]  si `matriz` está en minutos, la matriz de km para informar
+ * @param {number} [opciones.minutosPorParada=0]  tiempo de atención en cada parada
  * @param {boolean} [opciones.repartir=true]  sin límites de carga ni paradas, reparte las
  *   paradas en forma pareja entre los recolectores en vez de mandar todo a uno solo
  * @returns {{rutas: {paradas:number[], orden:object[], km:number, kg:number}[], kmTotal:number, sinAsignar:object[], advertencias:string[]}}
  */
 export function planificarRutas({
   deposito, puntos, recolectores = 1, capacidadKg = Infinity, maxParadas = Infinity,
-  factorCalle = 1.3, matriz, repartir = true,
+  factorCalle = 1.3, matriz, matrizKm, minutosPorParada = 0, repartir = true,
 }) {
   if (!deposito || !Number.isFinite(deposito.lat) || !Number.isFinite(deposito.lng)) throw new Error('Falta el depósito con lat/lng');
   if (!Array.isArray(puntos)) throw new Error('puntos debe ser una lista');
@@ -147,7 +162,9 @@ export function planificarRutas({
   const excluidos = new Set(sinAsignar.map((p) => puntos.indexOf(p) + 1));
   // Se trabaja sobre los índices válidos, re-mapeando a una submatriz.
   const indices = [0, ...Array.from({ length: n - 1 }, (_, k) => k + 1).filter((i) => !excluidos.has(i))];
-  const sub = indices.map((i) => indices.map((j) => m[i][j]));
+  const grande = 1e9; // tramos imposibles (sin camino) cuentan como muy caros
+  const sub = indices.map((i) => indices.map((j) => (Number.isFinite(m[i][j]) ? m[i][j] : grande)));
+  const subKm = matrizKm ? indices.map((i) => indices.map((j) => matrizKm[i][j])) : null;
   const subDemanda = indices.map((i) => demanda[i]);
 
   let topeParadas = maxParadas;
@@ -181,17 +198,20 @@ export function planificarRutas({
   const resultado = rutas.map((r) => {
     const mejorada = dosOpt([0, ...r.paradas, 0], sub);
     const paradas = mejorada.slice(1, -1).map((k) => indices[k] - 1); // índices en `puntos`
+    const costo = largoRuta(mejorada, sub);
     return {
       paradas,
       orden: paradas.map((k) => puntos[k]),
-      km: largoRuta(mejorada, sub),
+      km: subKm ? largoRuta(mejorada, subKm) : costo,
+      minutos: subKm ? costo + paradas.length * minutosPorParada : null,
       kg: r.carga,
     };
   });
-  resultado.sort((a, b) => b.km - a.km);
+  resultado.sort((a, b) => (b.minutos ?? b.km) - (a.minutos ?? a.km));
   return {
     rutas: resultado,
     kmTotal: resultado.reduce((s, r) => s + r.km, 0),
+    minutosTotal: subKm ? resultado.reduce((s, r) => s + r.minutos, 0) : null,
     sinAsignar,
     advertencias,
   };

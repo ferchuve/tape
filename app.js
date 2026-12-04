@@ -1,10 +1,12 @@
-import { alertas, aCSV, CATEGORIAS_GASTO, hoyISO, resumenVehiculo } from './src/flota.js?v=0.1.1';
-import { leerCoordenadas, linkGoogleMaps, planificarRutas } from './src/ruteo.js?v=0.1.1';
-import { ejemplo } from './src/ejemplo.js?v=0.1.1';
+import { alertas, aCSV, CATEGORIAS_GASTO, hoyISO, resumenVehiculo } from './src/flota.js?v=0.2.0';
+import { leerCoordenadas, linkGoogleMaps, matrizDistancias, planificarRutas } from './src/ruteo.js?v=0.2.0';
+import { ejemplo } from './src/ejemplo.js?v=0.2.0';
+import { matrizOSRM, trazadoOSRM, MAX_PUNTOS_OSRM } from './src/osrm.js?v=0.2.0';
+import { aplicarHoraPico, minutosDesdeKm, ZONAS_SUGERIDAS, zonasActivas } from './src/trafico.js?v=0.2.0';
 
 // ───────────── Estado (solo en este navegador) ─────────────
 const CLAVE = 'tape-v1';
-const vacio = () => ({ deposito: null, vehiculos: [], choferes: [], gastos: [], viajes: [], puntos: [], esEjemplo: false });
+const vacio = () => ({ deposito: null, vehiculos: [], choferes: [], gastos: [], viajes: [], puntos: [], zonas: ZONAS_SUGERIDAS.map((z) => ({ ...z, horarios: z.horarios.map((h) => [...h]) })), esEjemplo: false });
 let db = vacio();
 let memoria = null; // respaldo en memoria si localStorage no está disponible
 function cargar() {
@@ -12,13 +14,15 @@ function cargar() {
     const t = localStorage.getItem(CLAVE);
     if (t) return { ...vacio(), ...JSON.parse(t) };
   } catch { /* sin almacenamiento */ }
-  return memoria ?? { ...ejemplo(), esEjemplo: true };
+  return memoria ?? { ...vacio(), ...ejemplo(), esEjemplo: true };
 }
 function guardar() {
   memoria = db;
   try { localStorage.setItem(CLAVE, JSON.stringify(db)); } catch { /* sin almacenamiento */ }
 }
 db = cargar();
+const copiaZonas = () => ZONAS_SUGERIDAS.map((z) => ({ ...z, horarios: z.horarios.map((h) => [...h]) }));
+if (!Array.isArray(db.zonas)) db.zonas = copiaZonas();
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -223,6 +227,8 @@ const COLORES = ['#c8371e', '#1f5fbf', '#1d8a4a', '#8a3fbf', '#c27c0e', '#0e8a8a
 let mapa = null;
 let capas = null;
 let modoDeposito = false;
+let modoZona = false;
+let trazados = []; // líneas por calle de cada ruta
 let ultimoPlan = null;
 let encuadrado = false;
 
@@ -234,6 +240,11 @@ function iniciarMapa() {
   encuadrar();
   mapa.on('click', (ev) => {
     const p = { lat: +ev.latlng.lat.toFixed(6), lng: +ev.latlng.lng.toFixed(6) };
+    if (modoZona) {
+      db.zonas.push({ id: nuevoId(), nombre: `Zona ${db.zonas.length + 1}`, ...p, radioKm: 1, factor: 1.6, horarios: [['06:30', '08:30'], ['17:00', '19:30']], activa: true });
+      modoZona = false; $('#modoZona').textContent = 'Agregar zona tocando el mapa';
+      guardar(); ultimoPlan = null; renderRutas(); return;
+    }
     if (modoDeposito || !db.deposito) { db.deposito = { ...p, nombre: 'Depósito' }; modoDeposito = false; $('#modoDeposito').textContent = 'Fijar depósito en el mapa'; }
     else agregarPunto(p);
     guardar(); ultimoPlan = null; renderRutas();
@@ -265,9 +276,18 @@ function renderRutas() {
       const [color, orden] = colorDe.get(p.id) ?? ['#6b655d', i + 1];
       L.marker([p.lat, p.lng], { icon: icono(orden, color) }).bindTooltip(`${p.nombre}${p.kg ? ` · ${p.kg} kg` : ''}`).addTo(capas);
     });
+    if ($('#usarPico').checked) {
+      const activas = new Set(zonasActivas(db.zonas, $('#horaSalida').value).map((z) => z.id));
+      for (const z of db.zonas) {
+        if (z.activa === false) continue;
+        const on = activas.has(z.id);
+        L.circle([z.lat, z.lng], { radius: z.radioKm * 1000, color: on ? '#c8371e' : '#9a6200', weight: 1, dashArray: on ? null : '4 4', fillOpacity: on ? 0.18 : 0.05 })
+          .bindTooltip(`${z.nombre} · ×${z.factor}${on ? ' (activa a esta hora)' : ''}`).addTo(capas);
+      }
+    }
     ultimoPlan?.rutas.forEach((r, i) => {
-      const linea = [db.deposito, ...r.orden, db.deposito].map((p) => [p.lat, p.lng]);
-      L.polyline(linea, { color: COLORES[i % COLORES.length], weight: 4, opacity: 0.85 }).addTo(capas);
+      const linea = trazados[i] ?? [db.deposito, ...r.orden, db.deposito].map((p) => [p.lat, p.lng]);
+      L.polyline(linea, { color: COLORES[i % COLORES.length], weight: 4, opacity: 0.85, dashArray: trazados[i] ? null : '6 6' }).addTo(capas);
     });
   }
   $('#cantPuntos').textContent = `(${db.puntos.length})`;
@@ -275,16 +295,24 @@ function renderRutas() {
     ? db.puntos.map((p, i) => `<div class="pt"><span class="dot">${i + 1}</span><div><input aria-label="Nombre del punto" data-pnombre="${esc(p.id)}" value="${esc(p.nombre)}" style="min-height:34px;padding:4px 8px;font-size:14px"><small>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</small></div><div style="display:flex;gap:4px;align-items:center"><input aria-label="Kilos" data-pkg="${esc(p.id)}" type="number" min="0" value="${esc(p.kg || '')}" placeholder="kg" style="width:70px;min-height:34px;padding:4px 6px;font-size:14px"><button class="btn sec2 small" data-pquitar="${esc(p.id)}" type="button" aria-label="Quitar">✕</button></div></div>`).join('')
     : '<p class="empty">Tocá el mapa o buscá una dirección para agregar puntos.</p>';
   $('#buscarMsg').textContent = db.deposito ? 'También podés tocar el mapa para agregar un punto.' : 'Primero tocá el mapa para fijar el depósito.';
+  $('#listaZonas').innerHTML = db.zonas.length ? db.zonas.map((z) => `<div class="zona">
+      <input type="checkbox" data-zactiva="${esc(z.id)}" ${z.activa === false ? '' : 'checked'} aria-label="Usar ${esc(z.nombre)}">
+      <input data-znombre="${esc(z.id)}" value="${esc(z.nombre)}" aria-label="Nombre de la zona">
+      <input data-zfactor="${esc(z.id)}" type="number" step="0.1" min="1" value="${esc(z.factor)}" aria-label="Factor de demora">
+      <input class="zh" data-zhoras="${esc(z.id)}" value="${esc(z.horarios.map((h) => h.join('-')).join(', '))}" aria-label="Horarios" title="Horarios, ej: 06:30-08:30, 17:00-19:30">
+      <button class="btn sec2 small" data-zquitar="${esc(z.id)}" type="button" aria-label="Quitar zona">✕</button></div>`).join('') : '<p class="empty">Sin zonas.</p>';
   renderResultado();
 }
 
 function renderResultado() {
   const r = ultimoPlan;
   if (!r) { $('#resultado').innerHTML = ''; return; }
-  $('#resultado').innerHTML = `<div class="card"><h3 style="font-size:18px">${r.rutas.length} ruta${r.rutas.length === 1 ? '' : 's'} · ${num(r.kmTotal, 1)} km en total</h3>
+  const dur = (m) => (m == null ? '' : m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')} min` : `${Math.round(m)} min`);
+  $('#resultado').innerHTML = `<div class="card"><h3 style="font-size:18px">${r.rutas.length} ruta${r.rutas.length === 1 ? '' : 's'} · ${num(r.kmTotal, 1)} km${r.minutosTotal ? ` · ${dur(r.minutosTotal)}` : ''}</h3>
+    <p class="hint">${esc(r.fuente ?? '')}</p>
     ${r.advertencias.map((a) => `<p class="hint" style="color:var(--warn)">⚠ ${esc(a)}</p>`).join('')}
     <div style="display:grid;gap:10px;margin-top:10px">${r.rutas.map((ru, i) => `<div class="ruta" style="border-color:${COLORES[i % COLORES.length]}">
-      <h4>Recolector ${i + 1} · ${ru.orden.length} paradas · ${num(ru.km, 1)} km${ru.kg ? ` · ${num(ru.kg)} kg` : ''}</h4>
+      <h4>Recolector ${i + 1} · ${ru.orden.length} paradas · ${num(ru.km, 1)} km${ru.minutos ? ` · ${dur(ru.minutos)}` : ''}${ru.kg ? ` · ${num(ru.kg)} kg` : ''}</h4>
       <ol>${ru.orden.map((p) => `<li>${esc(p.nombre)}</li>`).join('')}</ol>
       <div class="lnk"><a class="btn sec2 small" href="${esc(linkGoogleMaps(db.deposito, ru.orden))}" target="_blank" rel="noopener">Abrir en Google Maps${ru.orden.length > 9 ? ' (primeras 9)' : ''}</a><button class="btn sec2 small" type="button" data-copiar-ruta="${i}">Copiar para WhatsApp</button></div>
     </div>`).join('')}</div></div>`;
@@ -295,14 +323,29 @@ document.addEventListener('input', (e) => {
   const k = e.target.closest('[data-pkg]');
   if (n) { const p = db.puntos.find((x) => x.id === n.dataset.pnombre); if (p) { p.nombre = n.value; guardar(); } }
   if (k) { const p = db.puntos.find((x) => x.id === k.dataset.pkg); if (p) { p.kg = Number(k.value) || 0; guardar(); ultimoPlan = null; renderResultado(); } }
+  const zona = (attr) => db.zonas.find((z) => z.id === e.target.dataset[attr]);
+  if (e.target.dataset.znombre) { const z = zona('znombre'); if (z) { z.nombre = e.target.value; guardar(); } }
+  if (e.target.dataset.zfactor) { const z = zona('zfactor'); if (z) { z.factor = Math.max(1, Number(e.target.value) || 1); guardar(); } }
+  if (e.target.dataset.zhoras) {
+    const z = zona('zhoras');
+    const horas = e.target.value.split(',').map((t) => t.trim().split('-').map((x) => x.trim())).filter((h) => h.length === 2 && h.every((x) => /^\d{1,2}:\d{2}$/.test(x)));
+    if (z && horas.length) { z.horarios = horas; guardar(); }
+  }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.dataset.zactiva) { const z = db.zonas.find((x) => x.id === e.target.dataset.zactiva); if (z) { z.activa = e.target.checked; guardar(); ultimoPlan = null; renderRutas(); } }
+  if (e.target.dataset.zfactor || e.target.dataset.zhoras) { ultimoPlan = null; renderRutas(); }
+  if (e.target.id === 'usarPico' || e.target.id === 'horaSalida') { ultimoPlan = null; renderRutas(); }
 });
 document.addEventListener('click', async (e) => {
+  const zq = e.target.closest('[data-zquitar]');
+  if (zq) { db.zonas = db.zonas.filter((z) => z.id !== zq.dataset.zquitar); guardar(); ultimoPlan = null; renderRutas(); }
   const q = e.target.closest('[data-pquitar]');
   if (q) { db.puntos = db.puntos.filter((x) => x.id !== q.dataset.pquitar); ultimoPlan = null; guardar(); renderRutas(); }
   const c = e.target.closest('[data-copiar-ruta]');
   if (c && ultimoPlan) {
     const ru = ultimoPlan.rutas[+c.dataset.copiarRuta];
-    const texto = `*Ruta recolector ${+c.dataset.copiarRuta + 1}* (${num(ru.km, 1)} km)\n${ru.orden.map((p, i) => `${i + 1}. ${p.nombre}`).join('\n')}\n${linkGoogleMaps(db.deposito, ru.orden)}`;
+    const texto = `*Ruta recolector ${+c.dataset.copiarRuta + 1}* (${num(ru.km, 1)} km${ru.minutos ? `, ~${Math.round(ru.minutos)} min` : ''})\n${ru.orden.map((p, i) => `${i + 1}. ${p.nombre}`).join('\n')}\n${linkGoogleMaps(db.deposito, ru.orden)}`;
     try { await navigator.clipboard.writeText(texto); c.textContent = 'Copiado'; } catch { c.textContent = 'No se pudo copiar'; }
     setTimeout(() => { c.textContent = 'Copiar para WhatsApp'; }, 1500);
   }
@@ -314,18 +357,62 @@ $('#borrarPuntos').addEventListener('click', (e) => {
   if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Borrar todos?'; setTimeout(() => { b.dataset.confirmar = ''; b.textContent = 'Borrar puntos'; }, 3000); return; }
   db.puntos = []; ultimoPlan = null; guardar(); renderRutas();
 });
-$('#calcular').addEventListener('click', () => {
+$('#modoZona').addEventListener('click', () => { modoZona = !modoZona; $('#modoZona').textContent = modoZona ? 'Tocá el mapa…' : 'Agregar zona tocando el mapa'; });
+$('#zonasSugeridas').addEventListener('click', () => { db.zonas = copiaZonas(); guardar(); ultimoPlan = null; renderRutas(); });
+{ const d = new Date(); $('#horaSalida').value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+
+let calculando = false;
+$('#calcular').addEventListener('click', async () => {
+  if (calculando) return;
   if (!db.deposito) { $('#buscarMsg').textContent = 'Fijá el depósito antes de calcular.'; return; }
   if (!db.puntos.length) { $('#buscarMsg').textContent = 'Agregá al menos un punto.'; return; }
+  calculando = true;
+  const boton = $('#calcular');
+  boton.textContent = 'Calculando…';
+  const todos = [db.deposito, ...db.puntos];
+  let km;
+  let minutos;
+  let fuente;
+  if ($('#modoDist').value === 'calles' && todos.length <= MAX_PUNTOS_OSRM) {
+    try {
+      ({ km, minutos } = await matrizOSRM(todos));
+      fuente = 'Distancias y tiempos por calle (OpenStreetMap / OSRM), sin tráfico en vivo.';
+    } catch {
+      fuente = 'No se pudo consultar las calles: distancias estimadas (línea recta × 1,3, 25 km/h).';
+    }
+  } else if ($('#modoDist').value === 'calles') {
+    fuente = `Más de ${MAX_PUNTOS_OSRM - 1} puntos: distancias estimadas (línea recta × 1,3, 25 km/h).`;
+  }
+  if (!km) {
+    km = matrizDistancias(todos);
+    minutos = minutosDesdeKm(km);
+    fuente ??= 'Distancias estimadas: línea recta × 1,3 y 25 km/h de promedio.';
+  }
+  const hora = $('#horaSalida').value;
+  if ($('#usarPico').checked) {
+    const r = aplicarHoraPico(minutos, todos, db.zonas, hora);
+    minutos = r.minutos;
+    fuente += r.activas.length ? ` Hora pico a las ${hora}: se evitan ${r.activas.map((z) => z.nombre).join(', ')}.` : ` A las ${hora} no hay zonas de hora pico activas.`;
+  }
   const cap = Number($('#capKg').value);
   const mp = Number($('#maxPar').value);
   ultimoPlan = planificarRutas({
-    deposito: db.deposito, puntos: db.puntos,
+    deposito: db.deposito, puntos: db.puntos, matriz: minutos, matrizKm: km,
+    minutosPorParada: Math.max(0, Number($('#minParada').value) || 0),
     recolectores: Math.max(1, Number($('#nRec').value) || 1),
     capacidadKg: cap > 0 ? cap : Infinity, maxParadas: mp > 0 ? mp : Infinity,
   });
+  ultimoPlan.fuente = fuente;
+  trazados = [];
   renderRutas();
   encuadrar();
+  if (fuente.startsWith('Distancias y tiempos por calle')) {
+    const plan = ultimoPlan;
+    trazados = await Promise.all(plan.rutas.map((r) => trazadoOSRM([db.deposito, ...r.orden, db.deposito]).catch(() => null)));
+    if (plan === ultimoPlan) renderRutas();
+  }
+  boton.textContent = 'Calcular rutas';
+  calculando = false;
 });
 
 async function buscar() {
@@ -382,7 +469,7 @@ $('#borrarTodo').addEventListener('click', (e) => {
   if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro? No se puede deshacer'; setTimeout(() => { b.dataset.confirmar = ''; b.textContent = 'Borrar todo'; }, 4000); return; }
   db = vacio(); ultimoPlan = null; guardar(); msgDatos('Datos borrados.'); render('datos');
 });
-$('#cargarEjemplo').addEventListener('click', () => { db = { ...ejemplo(), esEjemplo: true }; ultimoPlan = null; guardar(); encuadrar(); msgDatos('Datos de ejemplo cargados.'); render('datos'); });
+$('#cargarEjemplo').addEventListener('click', () => { db = { ...vacio(), ...ejemplo(), esEjemplo: true }; ultimoPlan = null; guardar(); encuadrar(); msgDatos('Datos de ejemplo cargados.'); render('datos'); });
 $('#limpiarEjemplo').addEventListener('click', () => { db = vacio(); ultimoPlan = null; guardar(); location.hash = '#vehiculos'; mostrar(); });
 
 mostrar();

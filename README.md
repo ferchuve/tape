@@ -19,7 +19,15 @@ Sin servidor ni cuenta: los datos se guardan **solo en tu navegador**. Desde "Da
 2. **Reparto entre recolectores:** si salen más rutas que recolectores, fusiona las de menor carga. Si aun así no alcanza, te avisa cuántas vueltas hacen falta.
 3. **2-opt:** en cada ruta deshace los cruces hasta que ya no mejora.
 
-En pruebas con 8 puntos, el resultado queda en promedio a un 0,4 % de la ruta perfecta (calculada probando todas las combinaciones), y resuelve 150 puntos con 8 recolectores en milisegundos. Las distancias se estiman en línea recta × 1,3 para aproximar las calles. `planificarRutas` también acepta una matriz de distancias real, por ejemplo de OSRM.
+En pruebas con 8 puntos, el resultado queda en promedio a un 0,4 % de la ruta perfecta (calculada probando todas las combinaciones), y resuelve 150 puntos con 8 recolectores en milisegundos.
+
+### Calles reales y hora pico
+
+- **Por calles (OSRM):** las distancias y tiempos salen de [OSRM](https://project-osrm.org/) con los mapas de OpenStreetMap, respetando las calles de una sola mano. Las rutas se optimizan por **tiempo**, no por km, y se dibujan por las calles. Si OSRM no responde, o si hay más de 99 puntos, se estima: línea recta × 1,3 y 25 km/h de promedio.
+- **Zonas de hora pico:** círculos con un factor de demora y sus horarios. A la hora de salida elegida, los tramos que pasan por una zona activa se encarecen, y el optimizador busca otro orden. Trae zonas sugeridas para Gran Asunción (microcentro, Mcal. López, San Lorenzo, Luque, Acceso Sur) que se pueden editar o borrar.
+- **No es tráfico en vivo.** Para eso, el botón "Abrir en Google Maps" pasa la ruta a Google, que guía entre parada y parada con el tráfico del momento.
+
+El servidor público de OSRM es de demostración y para uso liviano. Una empresa con mucho volumen puede instalar su propio OSRM (`matrizOSRM(puntos, { servidor })`).
 
 ## Usar el motor en tu código
 
@@ -40,7 +48,20 @@ plan.rutas[0].orden;   // paradas en orden
 plan.rutas[0].km;      // km estimados
 ```
 
-`src/flota.js` trae `resumenVehiculo`, `rendimientoCombustible`, `alertas` y `aCSV`. Ninguno de los dos tiene dependencias.
+Con calles reales y hora pico:
+
+```js
+import { matrizOSRM } from './src/osrm.js';
+import { aplicarHoraPico, ZONAS_SUGERIDAS } from './src/trafico.js';
+
+const todos = [deposito, ...puntos];
+const { km, minutos } = await matrizOSRM(todos);
+const pico = aplicarHoraPico(minutos, todos, ZONAS_SUGERIDAS, '18:00');
+const plan = planificarRutas({ deposito, puntos, matriz: pico.minutos, matrizKm: km, minutosPorParada: 5, recolectores: 3 });
+plan.rutas[0].minutos; // tiempo estimado de la vuelta
+```
+
+`src/flota.js` trae `resumenVehiculo`, `rendimientoCombustible`, `alertas` y `aCSV`. Nada de esto tiene dependencias.
 
 ## Desarrollo
 
@@ -53,7 +74,7 @@ La app es HTML + JavaScript sin compilar. Los mapas usan [Leaflet](https://leafl
 
 ## Ideas para contribuir
 
-- Distancias reales por calle con OSRM
+- Tráfico en vivo opcional (Google Routes / TomTom con clave propia)
 - Ventanas horarias por punto ("pasar entre 8 y 10")
 - Sincronización opcional entre varios dispositivos
 - Importar puntos desde Excel/CSV
