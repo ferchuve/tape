@@ -1,11 +1,24 @@
 {
-  "name": "tape-flota",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Control de flota y rutas de recolección optimizadas para empresas de logística y courier de Paraguay.",
+  "name": "tape-rutas",
+  "version": "0.2.0",
+  "description": "Rutas de recolección optimizadas (varios recolectores, capacidad, calles reales con OSRM y hora pico) y cálculos de flota para logística en Paraguay.",
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.js" },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./ruteo": "./src/ruteo.js",
+    "./trafico": "./src/trafico.js",
+    "./osrm": "./src/osrm.js",
+    "./flota": "./src/flota.js"
+  },
+  "files": ["src/index.js", "src/ruteo.js", "src/trafico.js", "src/osrm.js", "src/flota.js", "README.md", "LICENSE"],
+  "sideEffects": false,
   "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "keywords": ["vrp", "vehicle-routing", "rutas", "ruteo", "logistica", "flota", "courier", "paraguay", "osrm", "clarke-wright", "2-opt"],
   "author": "Fernando Verón",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/ferchuve/tape.git" },
+  "bugs": "https://github.com/ferchuve/tape/issues",
+  "homepage": "https://ferchuve.github.io/tape/"
 }

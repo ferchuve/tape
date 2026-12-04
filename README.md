@@ -1,6 +1,6 @@
 # Tape — control de flota y rutas de recolección
 
-[![tests](https://github.com/ferchuve/tape/actions/workflows/tests.yml/badge.svg)](https://github.com/ferchuve/tape/actions/workflows/tests.yml)
+[![tests](https://github.com/ferchuve/tape/actions/workflows/tests.yml/badge.svg)](https://github.com/ferchuve/tape/actions/workflows/tests.yml) [![npm](https://img.shields.io/npm/v/tape-rutas)](https://www.npmjs.com/package/tape-rutas)
 
 **[Usalo ahora en el navegador →](https://ferchuve.github.io/tape/)**
 
@@ -31,8 +31,12 @@ El servidor público de OSRM es de demostración y para uso liviano. Una empresa
 
 ## Usar el motor en tu código
 
+```bash
+npm install tape-rutas
+```
+
 ```js
-import { planificarRutas, linkGoogleMaps } from './src/ruteo.js';
+import { planificarRutas, linkGoogleMaps } from 'tape-rutas';
 
 const plan = planificarRutas({
   deposito: { lat: -25.333, lng: -57.570 },
@@ -51,8 +55,7 @@ plan.rutas[0].km;      // km estimados
 Con calles reales y hora pico:
 
 ```js
-import { matrizOSRM } from './src/osrm.js';
-import { aplicarHoraPico, ZONAS_SUGERIDAS } from './src/trafico.js';
+import { matrizOSRM, aplicarHoraPico, ZONAS_SUGERIDAS } from 'tape-rutas';
 
 const todos = [deposito, ...puntos];
 const { km, minutos } = await matrizOSRM(todos);
