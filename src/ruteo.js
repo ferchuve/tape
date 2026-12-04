@@ -119,11 +119,13 @@ function ahorrosClarkeWright(n, m, demanda, capacidad, maxParadas) {
  * @param {number} [opciones.maxParadas=Infinity]  paradas máximas por ruta
  * @param {number} [opciones.factorCalle=1.3]
  * @param {number[][]} [opciones.matriz]  matriz propia (incluye el depósito en 0)
+ * @param {boolean} [opciones.repartir=true]  sin límites de carga ni paradas, reparte las
+ *   paradas en forma pareja entre los recolectores en vez de mandar todo a uno solo
  * @returns {{rutas: {paradas:number[], orden:object[], km:number, kg:number}[], kmTotal:number, sinAsignar:object[], advertencias:string[]}}
  */
 export function planificarRutas({
   deposito, puntos, recolectores = 1, capacidadKg = Infinity, maxParadas = Infinity,
-  factorCalle = 1.3, matriz,
+  factorCalle = 1.3, matriz, repartir = true,
 }) {
   if (!deposito || !Number.isFinite(deposito.lat) || !Number.isFinite(deposito.lng)) throw new Error('Falta el depósito con lat/lng');
   if (!Array.isArray(puntos)) throw new Error('puntos debe ser una lista');
@@ -148,7 +150,11 @@ export function planificarRutas({
   const sub = indices.map((i) => indices.map((j) => m[i][j]));
   const subDemanda = indices.map((i) => demanda[i]);
 
-  let rutas = ahorrosClarkeWright(indices.length, sub, subDemanda, capacidadKg, maxParadas);
+  let topeParadas = maxParadas;
+  if (repartir && recolectores > 1 && !Number.isFinite(capacidadKg) && !Number.isFinite(maxParadas)) {
+    topeParadas = Math.ceil((indices.length - 1) / recolectores);
+  }
+  let rutas = ahorrosClarkeWright(indices.length, sub, subDemanda, capacidadKg, topeParadas);
 
   // Si hay más rutas que recolectores, se fusionan las de menor carga mientras se pueda.
   rutas.sort((a, b) => a.carga - b.carga);

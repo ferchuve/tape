@@ -142,3 +142,11 @@ test('CSV con separador ; y comillas', () => {
   const csv = aCSV([{ a: 'x;y', b: 'dice "hola"' }], ['a', 'b']);
   assert.equal(csv, 'a;b\r\n"x;y";"dice ""hola"""');
 });
+
+test('sin límites, reparte las paradas entre los recolectores', () => {
+  const plan = planificarRutas({ deposito: DEPOSITO, puntos: PUNTOS, recolectores: 3 });
+  assert.ok(plan.rutas.length >= 2 && plan.rutas.length <= 3, `${plan.rutas.length} rutas`);
+  for (const r of plan.rutas) assert.ok(r.paradas.length <= Math.ceil(PUNTOS.length / 3));
+  const solo = planificarRutas({ deposito: DEPOSITO, puntos: PUNTOS, recolectores: 3, repartir: false });
+  assert.equal(solo.rutas.length, 1);
+});
