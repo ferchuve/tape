@@ -1,6 +1,6 @@
 {
   "name": "tape-rutas",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Rutas de recolección optimizadas (varios recolectores, capacidad, calles reales con OSRM y hora pico) y cálculos de flota para logística en Paraguay.",
   "type": "module",
   "main": "./src/index.js",

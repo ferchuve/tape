@@ -83,7 +83,7 @@ La app es HTML + JavaScript sin compilar. Los mapas usan [Leaflet](https://leafl
 - Importar puntos desde Excel/CSV
 - App para el recolector, con confirmación de cada parada
 
-Mirá también [kuatia](https://github.com/ferchuve/kuatia), utilidades para la facturación electrónica de Paraguay (SIFEN).
+Mirá también [kuatia](https://github.com/ferchuve/kuatia) ([probador](https://ferchuve.github.io/kuatia/)), utilidades para la facturación electrónica de Paraguay (SIFEN).
 
 ## Licencia
 
