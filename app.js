@@ -1,6 +1,6 @@
-import { alertas, aCSV, CATEGORIAS_GASTO, hoyISO, resumenVehiculo } from './src/flota.js';
-import { leerCoordenadas, linkGoogleMaps, planificarRutas } from './src/ruteo.js';
-import { ejemplo } from './src/ejemplo.js';
+import { alertas, aCSV, CATEGORIAS_GASTO, hoyISO, resumenVehiculo } from './src/flota.js?v=0.1.1';
+import { leerCoordenadas, linkGoogleMaps, planificarRutas } from './src/ruteo.js?v=0.1.1';
+import { ejemplo } from './src/ejemplo.js?v=0.1.1';
 
 // ───────────── Estado (solo en este navegador) ─────────────
 const CLAVE = 'tape-v1';
